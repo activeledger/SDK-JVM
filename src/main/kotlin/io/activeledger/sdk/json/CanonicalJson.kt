@@ -8,7 +8,8 @@ import java.util.Locale
  *
  * This exists instead of Gson or Jackson because Activeledger signs the exact
  * bytes of `JSON.stringify($tx)` encoded UTF-8 - no hash prefix, no length
- * prefix, no domain separator, and crucially no canonical key ordering. A
+ * prefix, no domain separator, and no key ordering beyond JavaScript's own
+ * (keys that are array indexes first, in ascending numeric order). A
  * signature over bytes that differ by one escape is simply invalid, and the
  * ledger reports it as 1220 "Signature Incorrect", which says nothing about
  * serialisation.
@@ -27,6 +28,10 @@ sealed interface JsonValue
  * order, so a signer must reproduce the order the caller built. Anything that
  * sorts - or any plain HashMap - produces a valid-looking document with an
  * invalid signature.
+ *
+ * [CanonicalJson] writes keys that are array indexes ("0", "2", "10", ...)
+ * first, in ascending numeric order, as `JSON.stringify` does; [keys] still
+ * lists insertion order.
  */
 class JsonObject : JsonValue {
     private val entries = LinkedHashMap<String, JsonValue>()
@@ -90,7 +95,7 @@ object CanonicalJson {
             is JsonObject -> {
                 out.append('{')
                 var first = true
-                value.forEach { key, child ->
+                jsOrder(value).forEach { (key, child) ->
                     if (!first) out.append(',')
                     first = false
                     writeString(key, out)
@@ -112,6 +117,36 @@ object CanonicalJson {
             is JsonBool -> out.append(if (value.value) "true" else "false")
             is JsonNull -> out.append("null")
         }
+    }
+
+    /**
+     * The members of an object in the order `JSON.stringify` writes them.
+     *
+     * JavaScript does not keep insertion order for every key. Keys that are
+     * array indexes - `^(0|[1-9][0-9]*)$` with a value of at most
+     * 4294967294 - come first, in ascending numeric order, then every other
+     * key in insertion order. The ledger re-stringifies the `$tx` it parsed,
+     * so `{"b":1,"2":2}` written in insertion order would be signed as bytes
+     * the ledger never sees, and rejected as 1220.
+     */
+    private fun jsOrder(value: JsonObject): List<Pair<String, JsonValue>> {
+        val indexed = mutableListOf<Pair<Long, Pair<String, JsonValue>>>()
+        val rest = mutableListOf<Pair<String, JsonValue>>()
+        value.forEach { key, child ->
+            val index = arrayIndex(key)
+            if (index != null) indexed.add(index to (key to child)) else rest.add(key to child)
+        }
+        if (indexed.isEmpty()) return rest
+        indexed.sortBy { it.first }
+        return indexed.map { it.second } + rest
+    }
+
+    /** The key's value if it is a JavaScript array index, otherwise null. */
+    internal fun arrayIndex(key: String): Long? {
+        if (key.isEmpty() || key.length > 10 || (key[0] == '0' && key.length > 1)) return null
+        if (!key.all { it in '0'..'9' }) return null
+        val value = key.toLong()
+        return if (value <= 4294967294L) value else null
     }
 
     /**
