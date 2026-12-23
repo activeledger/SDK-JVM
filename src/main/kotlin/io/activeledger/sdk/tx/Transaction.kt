@@ -29,7 +29,7 @@ class Transaction internal constructor(
         val sigObject = JsonObject()
         sigs.forEach { (label, signature) -> sigObject.put(label, signature) }
         out.put("\$sigs", sigObject)
-        territoriality?.let { out.put("\$territoriality", it) }
+        territoriality?.takeIf { it.isNotEmpty() }?.let { out.put("\$territoriality", it) }
         return out
     }
 
@@ -86,9 +86,10 @@ class Transaction internal constructor(
     /**
      * Builds an ordinary transaction.
      *
-     * Insertion order is preserved throughout, because the ledger does not
-     * canonicalise key order and the signature covers the order actually
-     * written.
+     * Insertion order is preserved throughout, because the signature covers
+     * the order actually written. The ledger re-stringifies the signed
+     * object, so JavaScript order applies: integer-like keys first,
+     * ascending, then insertion order.
      */
     class Builder internal constructor() {
         private var namespace: String? = null
@@ -129,7 +130,8 @@ class Transaction internal constructor(
         /**
          * Sets `$territoriality` on the envelope: the node that must write
          * first. It is not signed. The node refuses it together with
-         * [leader], so [build] does too.
+         * [leader], so [build] does too. An empty string counts as not set
+         * and is not sent, as the node treats it.
          */
         fun territoriality(node: String): Builder = apply { territoriality = node }
 
@@ -164,7 +166,9 @@ class Transaction internal constructor(
             val ns = namespace ?: throw IllegalStateException("namespace is required")
             val con = contract ?: throw IllegalStateException("contract is required")
             require(signers.isNotEmpty()) { "at least one input with a signing key is required" }
-            check(!(leader && territoriality != null)) {
+            // The node tests $territoriality for truthiness, so an empty
+            // string is not territorial and does not conflict with leader.
+            check(!(leader && !territoriality.isNullOrEmpty())) {
                 "leader mode and territoriality cannot be combined; the node refuses both"
             }
 

@@ -269,4 +269,11 @@ class TransactionTest {
                 .leader().territoriality("node-a").build()
         }
     }
+
+    @Test
+    fun `an empty territoriality is not set and does not conflict with leader`() {
+        val tx = Transaction.builder().namespace("d").contract("c").input("s", key)
+            .leader().territoriality("").build()
+        assertTrue(!tx.toJson().contains("\$territoriality"))
+    }
 }

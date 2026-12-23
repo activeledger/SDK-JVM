@@ -24,8 +24,10 @@ sealed interface JsonValue
 /**
  * A JSON object preserving insertion order.
  *
- * Backed by LinkedHashMap deliberately: the ledger does not canonicalise key
- * order, so a signer must reproduce the order the caller built. Anything that
+ * Backed by LinkedHashMap deliberately: the ledger re-stringifies the signed
+ * object, so JavaScript order applies (integer-like keys first, ascending,
+ * then insertion order), and a signer must keep the order the caller built
+ * for every other key. Anything that
  * sorts - or any plain HashMap - produces a valid-looking document with an
  * invalid signature.
  *
