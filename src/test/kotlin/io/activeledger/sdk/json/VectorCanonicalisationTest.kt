@@ -77,8 +77,9 @@ class VectorCanonicalisationTest {
         )
     }
 
-    // If this fails, keys are being sorted. The ledger does not canonicalise
-    // key order, so the signer must reproduce insertion order.
+    // If this fails, keys are being sorted. The ledger re-stringifies the
+    // signed object, so JavaScript order applies: integer-like keys first,
+    // ascending, then insertion order. These keys are not integer-like.
     @Test
     fun `ordering case matches the reference bytes, unsorted`() {
         assertEquals(
