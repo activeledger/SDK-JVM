@@ -223,4 +223,50 @@ class TransactionTest {
             Transaction.builder().namespace("d").contract("c").input("s", rsa).build()
         }
     }
+
+    @Test
+    fun `integer-like payload keys are signed in the ledger's order`() {
+        val tx = Transaction.builder().namespace("d").contract("c")
+            .input("s", key, linkedMapOf("b" to 1, "2" to 2))
+            .build()
+        assertTrue(String(tx.signedBytes(), Charsets.UTF_8).contains("\"s\":{\"2\":2,\"b\":1}"))
+    }
+
+    @Test
+    fun `expire and leader are signed in the body`() {
+        val tx = Transaction.builder().namespace("d").contract("c").input("s", key)
+            .expire(java.time.Instant.parse("2027-01-02T03:05:06.007891Z"))
+            .leader()
+            .build()
+        assertTrue(
+            String(tx.signedBytes(), Charsets.UTF_8)
+                .endsWith(",\"\$expire\":\"2027-01-02T03:05:06.007Z\",\"\$leader\":true}")
+        )
+    }
+
+    @Test
+    fun `leader false and no expire leave the body alone`() {
+        val json = String(
+            Transaction.builder().namespace("d").contract("c").input("s", key).leader(false).build().signedBytes(),
+            Charsets.UTF_8,
+        )
+        assertTrue(!json.contains("\$leader") && !json.contains("\$expire"))
+    }
+
+    @Test
+    fun `territoriality is on the envelope and not signed`() {
+        val tx = Transaction.builder().namespace("d").contract("c").input("s", key)
+            .territoriality("node-a")
+            .build()
+        assertTrue(!String(tx.signedBytes(), Charsets.UTF_8).contains("\$territoriality"))
+        assertEquals("node-a", tx.envelope().getString("\$territoriality"))
+    }
+
+    @Test
+    fun `leader and territoriality are refused together`() {
+        assertFailsWith<IllegalStateException> {
+            Transaction.builder().namespace("d").contract("c").input("s", key)
+                .leader().territoriality("node-a").build()
+        }
+    }
 }

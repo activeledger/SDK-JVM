@@ -3,6 +3,9 @@ package io.activeledger.sdk.tx
 import io.activeledger.sdk.crypto.KeyPair
 import io.activeledger.sdk.json.CanonicalJson
 import io.activeledger.sdk.json.JsonObject
+import java.time.Instant
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
 import java.util.Base64
 
 /**
@@ -16,6 +19,8 @@ class Transaction internal constructor(
     val body: JsonObject,
     val sigs: Map<String, String>,
     val selfSign: Boolean,
+    /** `$territoriality` on the envelope, or null. Not signed. */
+    val territoriality: String? = null,
 ) {
     /** The full envelope, as submitted. */
     fun envelope(): JsonObject {
@@ -23,7 +28,9 @@ class Transaction internal constructor(
         if (selfSign) out.put("\$selfsign", true)
         val sigObject = JsonObject()
         sigs.forEach { (label, signature) -> sigObject.put(label, signature) }
-        return out.put("\$sigs", sigObject)
+        out.put("\$sigs", sigObject)
+        territoriality?.let { out.put("\$territoriality", it) }
+        return out
     }
 
     fun toJson(): String = CanonicalJson.stringify(envelope())
@@ -69,6 +76,9 @@ class Transaction internal constructor(
         @JvmStatic
         fun builder(): Builder = Builder()
 
+        private val ISO_MILLIS: DateTimeFormatter =
+            DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'").withZone(ZoneOffset.UTC)
+
         internal fun sign(keyPair: KeyPair, body: JsonObject): String =
             Base64.getEncoder().encodeToString(keyPair.sign(CanonicalJson.bytes(body)))
     }
@@ -84,6 +94,9 @@ class Transaction internal constructor(
         private var namespace: String? = null
         private var contract: String? = null
         private var entry: String? = null
+        private var expire: String? = null
+        private var leader = false
+        private var territoriality: String? = null
         private val inputs = JsonObject()
         private val outputs = JsonObject()
         private val readonly = JsonObject()
@@ -92,6 +105,33 @@ class Transaction internal constructor(
         fun namespace(value: String): Builder = apply { namespace = value }
         fun contract(value: String): Builder = apply { contract = value }
         fun entry(value: String): Builder = apply { entry = value }
+
+        /**
+         * Sets `$expire`: after this time, nodes refuse the transaction.
+         *
+         * Setting it also stops the same signed transaction being accepted
+         * twice: a repeat is refused with `Transaction Exists` rather than
+         * run again. Set it on anything you might retry. Written as ISO 8601
+         * UTC with milliseconds, the form JavaScript's `toISOString` gives.
+         */
+        fun expire(at: Instant): Builder = apply { expire = ISO_MILLIS.format(at) }
+
+        /**
+         * Sets `$leader`: asks for leader mode, where the node that owns the
+         * stream commits as soon as its own vote is yes. It is signed, and
+         * omitted when false. Only applies when the transaction writes
+         * streams owned by one node and the contract accepts it; otherwise
+         * it runs as a normal transaction.
+         */
+        @JvmOverloads
+        fun leader(on: Boolean = true): Builder = apply { leader = on }
+
+        /**
+         * Sets `$territoriality` on the envelope: the node that must write
+         * first. It is not signed. The node refuses it together with
+         * [leader], so [build] does too.
+         */
+        fun territoriality(node: String): Builder = apply { territoriality = node }
 
         /** Adds an input stream, its signing key, and any payload fields. */
         @JvmOverloads
@@ -108,11 +148,11 @@ class Transaction internal constructor(
         /**
          * Adds a stream to `$r`, the read-only set.
          *
-         * This is how state is read from Activeledger: the contract receives
-         * the named streams, and hands values back with returnToRemote, which
-         * arrive in LedgerResponse.responses. There is no separate read API -
-         * a node's storage service only listens locally, so reading is a
-         * transaction like anything else.
+         * The contract receives the named streams and can hand values back
+         * with returnToRemote, which arrive in LedgerResponse.responses. To
+         * read a stream's stored state without a transaction, a node also
+         * serves `POST /a/stream` and `GET /a/status` on its API port; see
+         * the Activeledger API guide.
          *
          * @param label the name the contract will look the stream up by
          */
@@ -124,15 +164,20 @@ class Transaction internal constructor(
             val ns = namespace ?: throw IllegalStateException("namespace is required")
             val con = contract ?: throw IllegalStateException("contract is required")
             require(signers.isNotEmpty()) { "at least one input with a signing key is required" }
+            check(!(leader && territoriality != null)) {
+                "leader mode and territoriality cannot be combined; the node refuses both"
+            }
 
             val body = JsonObject()
             entry?.let { body.put("\$entry", it) }
             body.put("\$namespace", ns).put("\$contract", con).put("\$i", inputs)
             if (outputs.keys.isNotEmpty()) body.put("\$o", outputs)
             if (readonly.keys.isNotEmpty()) body.put("\$r", readonly)
+            expire?.let { body.put("\$expire", it) }
+            if (leader) body.put("\$leader", true)
 
             val sigs = signers.mapValues { (_, key) -> sign(key, body) }
-            return Transaction(body, sigs, selfSign = false)
+            return Transaction(body, sigs, selfSign = false, territoriality = territoriality)
         }
 
         private fun toJsonObject(payload: Map<String, Any?>): JsonObject {
