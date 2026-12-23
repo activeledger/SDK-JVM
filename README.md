@@ -20,7 +20,7 @@ One artefact serves Kotlin, Java and Android. Replaces `SDK-Kotlin`, `SDK-Java` 
 
 ```kotlin
 dependencies {
-    implementation("io.github.activeledger:activeledger:1.0.0")
+    implementation("io.github.activeledger:activeledger:1.2.0")
 }
 ```
 
@@ -240,17 +240,35 @@ host and relay what your application needs through your own backend. Each
 event is an SSE frame whose `id` is `<milliseconds>-<counter>,<umid>` and
 whose `data` is `{"name", "data", "phase", "contract"}`.
 
-The builder covers `$namespace`, `$contract`, `$entry`, `$i`, `$o` and `$r`.
-It has no method for `$expire`, so a transaction cannot set an expiry through
-this SDK.
+The builder covers `$namespace`, `$contract`, `$entry`, `$i`, `$o`, `$r`,
+`$expire` and `$leader`, and `$territoriality` on the envelope:
+
+```kotlin
+Transaction.builder()
+    // ...
+    .expire(Instant.now().plusSeconds(300))  // $expire
+    .leader()                                // $leader: true
+    .build()
+```
+
+`expire` sets `$tx.$expire`. After that time nodes refuse the transaction, and
+a repeat of the same signed transaction is refused with `Transaction Exists`
+instead of running twice, so set it on anything you might retry. `leader` asks
+the node that owns the stream to commit on its own vote; it only applies when
+the streams written belong to one node. Both are signed.
+`territoriality(node)` sets `$territoriality` on the envelope (not signed); the
+node refuses it together with `$leader`, so `build()` does too.
 
 ## Reading state
 
-There is no separate read API, and no storage URL. A node's storage service
-listens only on the node's own host, so it is not something a client can
-reach — the JavaScript SDK does not touch it either.
+A node's storage service listens only on the node's own host, so it is not
+something a client can reach. A node does serve reads on its API port:
+`POST /a/stream` returns stream state, `<id>:stream` metadata and `<umid>:umid`
+transactions by id, and `GET /a/status` reports the node. This SDK has no
+methods for them yet; see the
+[API guide](https://github.com/activeledger/activeledger/blob/master/docs/guide/api.md).
 
-State is read through a transaction. Name the streams in `$r`, and have the
+A contract can also read streams for you. Name them in `$r`, and have the
 contract hand values back with `returnToRemote`:
 
 ```kotlin
@@ -266,6 +284,8 @@ response.responses().forEach { println(it) }  // whatever returnToRemote sent
 ```
 
 ## Things that will bite you
+
+**Integer-like keys come first.** `$tx` is written exactly as JavaScript's `JSON.stringify` writes it, because the node verifies against its own `JSON.stringify` of the `$tx` it parsed. Keys that are array indexes (`"0"`, `"2"`, `"10"`, up to `"4294967294"`) are written first, in ascending numeric order, then the other keys in insertion order, so `{"b":1,"2":2}` is signed as `{"2":2,"b":1}`. The SDK does this for you. Payload maps passed to `input` and `output` are read in their iteration order, so use an ordered map (`mapOf`, `linkedMapOf`, `LinkedHashMap`), not a `HashMap`.
 
 **Always send the key type.** The ledger defaults a missing `type` to `"rsa"` and then attempts RSA verification against a base64 post-quantum blob. The SDK always sends it; if you build an envelope by hand, do the same.
 
