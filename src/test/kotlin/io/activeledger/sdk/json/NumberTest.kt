@@ -118,10 +118,10 @@ class NumberTest {
     }
 
     @Test
-    fun `an integer that is not exact as a double is refused`() {
+    fun `an integer JavaScript would change is refused`() {
         // JavaScript has no integer type, so the ledger holds every number
         // as a double.
-        for (value in listOf(9007199254740993L, -9007199254740993L, (1L shl 62) + 1, Long.MAX_VALUE, Long.MIN_VALUE + 1)) {
+        for (value in listOf(9007199254740993L, -9007199254740993L, (1L shl 60) + 1, 1152921504606847001L, (1L shl 62) + 1, Long.MAX_VALUE, Long.MIN_VALUE + 1)) {
             for (use in listOf<(Long) -> Any>(
                 { JsonObject().put("n", it) },
                 { JsonArray().add(it) },
@@ -134,13 +134,17 @@ class NumberTest {
     }
 
     @Test
-    fun `an integer that is exact as a double is written as JavaScript writes it`() {
+    fun `an accepted integer is written as JavaScript writes it`() {
         val expected = mapOf(
             9007199254740991L to "9007199254740991",
             -9007199254740991L to "-9007199254740991",
             9007199254740992L to "9007199254740992",
             -9007199254740992L to "-9007199254740992",
             9007199254740994L to "9007199254740994",
+            (1L shl 60) to "1152921504606847000",
+            // Not exact as a double, but JavaScript prints the same digits.
+            1152921504606847000L to "1152921504606847000",
+            -1152921504606847000L to "-1152921504606847000",
             (1L shl 62) to "4611686018427388000",
             Long.MIN_VALUE to "-9223372036854776000",
         )

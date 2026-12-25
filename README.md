@@ -294,7 +294,7 @@ response.responses().forEach { println(it) }  // whatever returnToRemote sent
 
 **The client URL must be the node's own** (next release). Submitting does not follow redirects: a 3xx reply is a response with `committed` false. A reply may be up to 32 MiB; a larger one throws `IOException`. `onboard` returns an identity when the reply lists the new stream and is `committed`, or has a `$summary.commit` above 0 alongside a node's error.
 
-**Integers must be exact as JavaScript numbers** (next release). The ledger holds every number as a double. Every integer up to 2^53 is exact; a larger `Long` that is not, such as `9007199254740993`, throws `IllegalArgumentException`: send it as a string. Send .NET ticks or nanoseconds as a string.
+**Integers must keep their value as JavaScript numbers** (next release). The ledger holds every number as a double. Every integer up to 2^53 does; a larger `Long` is accepted if it is exact as a double or JavaScript prints the same digits (`1152921504606847000`). Any other, such as `9007199254740993`, throws `IllegalArgumentException`: send it as a string. Send .NET ticks or nanoseconds as a string.
 
 **`build()` checks what it signs** (next release). The contract must not be empty, and any `$stream` given in an input or output payload must be a string (`null` counts as not set).
 

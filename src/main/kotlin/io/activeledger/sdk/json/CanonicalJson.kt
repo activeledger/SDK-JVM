@@ -44,7 +44,7 @@ class JsonObject : JsonValue {
     fun put(key: String, value: String): JsonObject = put(key, JsonString(value))
     fun put(key: String, value: Int): JsonObject = put(key, JsonNumber(value.toDouble()))
 
-    /** Refuses a value that is not exact as a JavaScript number. */
+    /** Refuses a value JavaScript would hold and print as a different one. */
     fun put(key: String, value: Long): JsonObject = put(key, JsonNumber(value))
 
     fun put(key: String, value: Double): JsonObject = put(key, JsonNumber(value))
@@ -71,7 +71,7 @@ class JsonArray : JsonValue {
     fun add(value: String): JsonArray = add(JsonString(value))
     fun add(value: Int): JsonArray = add(JsonNumber(value.toDouble()))
 
-    /** Refuses a value that is not exact as a JavaScript number. */
+    /** Refuses a value JavaScript would hold and print as a different one. */
     fun add(value: Long): JsonArray = add(JsonNumber(value))
 
     fun add(value: Double): JsonArray = add(JsonNumber(value))
@@ -84,19 +84,22 @@ class JsonArray : JsonValue {
 data class JsonString(val value: String) : JsonValue
 data class JsonNumber(val value: Double) : JsonValue {
     /**
-     * An integer, refused if it is not exact as a JavaScript number: the
-     * ledger holds every number as a double and would store a different value.
+     * An integer, refused if the ledger would store a different value. It
+     * holds every number as a double, so that is an integer a double cannot
+     * hold exactly and JavaScript prints as different digits.
      */
-    constructor(value: Long) : this(exactDouble(value))
+    constructor(value: Long) : this(unchangedDouble(value))
 }
 data class JsonBool(val value: Boolean) : JsonValue
 data object JsonNull : JsonValue
 
-private fun exactDouble(value: Long): Double {
+private fun unchangedDouble(value: Long): Double {
     val double = value.toDouble()
     // Long.MAX_VALUE rounds up to 2^63 and toLong() saturates back to it, so
     // that one is excluded by name.
-    require(value != Long.MAX_VALUE && double.toLong() == value) {
+    val exact = value != Long.MAX_VALUE && double.toLong() == value
+    // 1152921504606847000 is not exact, but JavaScript prints those digits.
+    require(exact || CanonicalJson.jsNumber(double) == value.toString()) {
         "$value cannot be represented exactly as a JavaScript number - " +
             "the ledger would store a different value. Send it as a string."
     }
