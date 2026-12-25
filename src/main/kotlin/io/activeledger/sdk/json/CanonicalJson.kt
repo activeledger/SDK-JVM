@@ -1,6 +1,8 @@
 package io.activeledger.sdk.json
 
-import java.util.Locale
+import java.math.BigDecimal
+import java.math.MathContext
+import java.math.RoundingMode
 
 /**
  * A JSON model and serialiser that reproduces JavaScript's `JSON.stringify`
@@ -221,9 +223,9 @@ object CanonicalJson {
      * `JSON.stringify` on 6139 doubles including every power of ten from
      * 1e-330 to 1e308.
      *
-     * Locale.ROOT throughout: a machine under a locale that uses a comma as
-     * the decimal separator would otherwise sign bytes no ledger can read,
-     * which is the kind of bug that only appears on someone else's machine.
+     * `String.format` is not used: on JDK 17 it rounds some large values
+     * twice and gives different digits, and its decimal separator follows the
+     * machine's locale.
      */
     fun jsNumber(value: Double): String {
         if (value == 0.0) return "0"          // covers -0.0, which JavaScript prints as "0"
@@ -233,20 +235,21 @@ object CanonicalJson {
         // them as plain digits, so the precision search below is not needed.
         if (value <= MAX_EXACT_INTEGER && value == Math.floor(value)) return value.toLong().toString()
 
-        var text = String.format(Locale.ROOT, "%.16e", value)
-        for (precision in 0..16) {
-            val candidate = String.format(Locale.ROOT, "%.${precision}e", value)
-            if (candidate.toDouble() == value) {
-                text = candidate
-                break
+        // BigDecimal(value) is the double's exact value, so each candidate is
+        // rounded once. 17 digits always round-trip. At a power of two the
+        // doubles below are closer together than those above, so the nearest
+        // candidate can miss where the one above it round-trips.
+        val exact = BigDecimal(value)
+        var shortest = exact
+        search@ for (precision in 1..17) {
+            for (mode in listOf(RoundingMode.HALF_EVEN, RoundingMode.UP)) {
+                shortest = exact.round(MathContext(precision, mode))
+                if (shortest.toDouble() == value) break@search
             }
         }
 
-        val split = text.indexOf('e')
-        val mantissa = text.substring(0, split)
-        val n = text.substring(split + 1).toInt() + 1   // value == 0.<digits> * 10**n
-
-        val digits = mantissa.replace(".", "").trimEnd('0').ifEmpty { "0" }
+        val n = shortest.precision() - shortest.scale()   // value == 0.<digits> * 10**n
+        val digits = shortest.unscaledValue().toString().trimEnd('0')
         val k = digits.length
 
         // Plain decimal while -6 < n <= 21; exponent form outside it.
