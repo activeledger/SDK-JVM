@@ -154,13 +154,19 @@ class ConnectionTest {
 
     @Test
     fun `onboard throws when the reply lists a stream but is not committed`() {
-        for (summary in listOf("", """"${'$'}summary":{"errors":["1220: Signature Incorrect"]},""")) {
+        for (summary in listOf("", """"${'$'}summary":{"total":1,"vote":0,"commit":0,"errors":["1220: Signature Incorrect"]},""")) {
             server.enqueue(reply("""{$summary"${'$'}streams":{"new":[{"id":"stream-1"}]}}"""))
             val e = assertFailsWith<IllegalStateException> {
                 runBlocking { connection().onboard(KeyPair.generate(KeyType.SECP256K1)) }
             }
             assertTrue(e.message!!.contains("Onboard failed"))
         }
+    }
+
+    @Test
+    fun `onboard accepts a committed reply that also carries one node's error`() = runBlocking {
+        server.enqueue(reply("""{"${'$'}summary":{"total":4,"vote":3,"commit":3,"errors":["Vote Failure"]},"${'$'}streams":{"new":[{"id":"stream-1"}]}}"""))
+        assertEquals("stream-1", connection().onboard(KeyPair.generate(KeyType.SECP256K1)).streamId)
     }
 
     @Test

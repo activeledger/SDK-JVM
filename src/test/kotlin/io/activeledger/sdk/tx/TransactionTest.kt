@@ -287,7 +287,7 @@ class TransactionTest {
     @Test
     fun `a stream reference that is not a string is refused`() {
         fun builder() = Transaction.builder().namespace("d").contract("c")
-        for (stream in listOf(5, null, true, JsonObject())) {
+        for (stream in listOf(5, true, JsonObject())) {
             val payload = mapOf("\$stream" to stream)
             val input = assertFailsWith<IllegalArgumentException> { builder().input("label", key, payload).build() }
             assertEquals("\$stream in \$i \"label\" must be a string", input.message)
@@ -298,5 +298,9 @@ class TransactionTest {
         val named = mapOf("\$stream" to "sid")
         val tx = builder().input("label", key, named).output("to", named).build()
         assertEquals("sid", tx.body.getObject("\$o").getObject("to").getString("\$stream"))
+
+        // The node treats null as not set, so it is written as given.
+        val unset = builder().input("s", key, mapOf("\$stream" to null)).build()
+        assertTrue(String(unset.signedBytes(), Charsets.UTF_8).contains("\"\$i\":{\"s\":{\"\$stream\":null}}"))
     }
 }

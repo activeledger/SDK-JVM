@@ -2,6 +2,7 @@ package io.activeledger.sdk.tx
 
 import io.activeledger.sdk.crypto.KeyPair
 import io.activeledger.sdk.json.CanonicalJson
+import io.activeledger.sdk.json.JsonNull
 import io.activeledger.sdk.json.JsonObject
 import io.activeledger.sdk.json.JsonString
 import java.time.Instant
@@ -196,7 +197,8 @@ class Transaction internal constructor(
         private fun requireStringStreams(section: String, streams: JsonObject) =
             streams.forEach { label, payload ->
                 val stream = (payload as JsonObject)["\$stream"]
-                require(stream == null || stream is JsonString) {
+                // The node treats a null $stream as not set.
+                require(stream == null || stream is JsonNull || stream is JsonString) {
                     "\$stream in $section \"$label\" must be a string"
                 }
             }

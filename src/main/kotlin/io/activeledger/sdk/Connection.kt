@@ -76,6 +76,14 @@ class LedgerResponse internal constructor(val raw: String, private val status: I
             return reported + extra
         }
 
+    /** `$summary.commit`: how many nodes committed, or 0 when not given. */
+    internal val commits: Int
+        get() = try {
+            root?.getAsJsonObject("\$summary")?.get("commit")?.asInt ?: 0
+        } catch (e: RuntimeException) {
+            0
+        }
+
     val committed: Boolean get() = errors.isEmpty()
 
     /** Values a contract returned via returnToRemote(). */
@@ -126,13 +134,16 @@ class Connection @JvmOverloads constructor(
     /**
      * Onboards a new identity and returns its stream id.
      *
+     * A reply that lists the new stream and at least one commit is accepted
+     * even when a node also reported an error.
+     *
      * Throws if the ledger rejected it, rather than returning an object whose
      * streamId is empty - an onboarding that silently produced no identity is
      * the kind of failure that surfaces three calls later.
      */
     suspend fun onboard(keyPair: KeyPair): Identity {
         val response = submit(Transaction.onboard(keyPair))
-        val streamId = response.newStreams.firstOrNull()?.takeIf { response.committed }
+        val streamId = response.newStreams.firstOrNull()?.takeIf { response.committed || response.commits > 0 }
             ?: throw IllegalStateException("Onboard failed: $response")
         return Identity(streamId, keyPair)
     }
