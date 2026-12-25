@@ -170,6 +170,33 @@ class ConnectionTest {
     }
 
     @Test
+    fun `onboard accepts a committed reply that gives no commit count`() = runBlocking {
+        server.enqueue(reply("""{"${'$'}summary":{},"${'$'}streams":{"new":[{"id":"stream-1"}]}}"""))
+        assertEquals("stream-1", connection().onboard(KeyPair.generate(KeyType.SECP256K1)).streamId)
+    }
+
+    @Test
+    fun `onboard reports a failure when the commit count is not a number`() {
+        for (commit in listOf("null", "\"many\"", "{}")) {
+            server.enqueue(reply("""{"${'$'}summary":{"commit":$commit,"errors":["Vote Failure"]},"${'$'}streams":{"new":[{"id":"stream-1"}]}}"""))
+            val e = assertFailsWith<IllegalStateException>(commit) {
+                runBlocking { connection().onboard(KeyPair.generate(KeyType.SECP256K1)) }
+            }
+            assertTrue(e.message!!.contains("Onboard failed"), e.message)
+        }
+    }
+
+    @Test
+    fun `submitting keeps the other settings of the client given`() = runBlocking {
+        server.enqueue(reply("{}"))
+        val client = OkHttpClient.Builder()
+            .addInterceptor { it.proceed(it.request().newBuilder().header("X-Caller", "yes").build()) }
+            .build()
+        Connection(server.url("/").toString(), client).submitRaw("{}")
+        assertEquals("yes", server.takeRequest().getHeader("X-Caller"))
+    }
+
+    @Test
     fun `submitting does not follow a redirect, even with a client that does`() {
         for (code in listOf(302, 307, 308)) {
             server.enqueue(MockResponse().setResponseCode(code).setHeader("Location", "/elsewhere"))
