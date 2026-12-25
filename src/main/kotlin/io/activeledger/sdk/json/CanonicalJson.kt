@@ -43,7 +43,10 @@ class JsonObject : JsonValue {
     fun put(key: String, value: JsonValue): JsonObject = apply { entries[key] = value }
     fun put(key: String, value: String): JsonObject = put(key, JsonString(value))
     fun put(key: String, value: Int): JsonObject = put(key, JsonNumber(value.toDouble()))
-    fun put(key: String, value: Long): JsonObject = put(key, JsonNumber(value.toDouble()))
+
+    /** Refuses a value that is not exact as a JavaScript number. */
+    fun put(key: String, value: Long): JsonObject = put(key, JsonNumber(value))
+
     fun put(key: String, value: Double): JsonObject = put(key, JsonNumber(value))
     fun put(key: String, value: Boolean): JsonObject = put(key, JsonBool(value))
     fun putNull(key: String): JsonObject = put(key, JsonNull)
@@ -67,6 +70,10 @@ class JsonArray : JsonValue {
     fun add(value: JsonValue): JsonArray = apply { items.add(value) }
     fun add(value: String): JsonArray = add(JsonString(value))
     fun add(value: Int): JsonArray = add(JsonNumber(value.toDouble()))
+
+    /** Refuses a value that is not exact as a JavaScript number. */
+    fun add(value: Long): JsonArray = add(JsonNumber(value))
+
     fun add(value: Double): JsonArray = add(JsonNumber(value))
     fun add(value: Boolean): JsonArray = add(JsonBool(value))
     fun addNull(): JsonArray = add(JsonNull)
@@ -75,9 +82,26 @@ class JsonArray : JsonValue {
 }
 
 data class JsonString(val value: String) : JsonValue
-data class JsonNumber(val value: Double) : JsonValue
+data class JsonNumber(val value: Double) : JsonValue {
+    /**
+     * An integer, refused if it is not exact as a JavaScript number: the
+     * ledger holds every number as a double and would store a different value.
+     */
+    constructor(value: Long) : this(exactDouble(value))
+}
 data class JsonBool(val value: Boolean) : JsonValue
 data object JsonNull : JsonValue
+
+private fun exactDouble(value: Long): Double {
+    val double = value.toDouble()
+    // Long.MAX_VALUE rounds up to 2^63 and toLong() saturates back to it, so
+    // that one is excluded by name.
+    require(value != Long.MAX_VALUE && double.toLong() == value) {
+        "$value cannot be represented exactly as a JavaScript number - " +
+            "the ledger would store a different value. Send it as a string."
+    }
+    return double
+}
 
 object CanonicalJson {
 

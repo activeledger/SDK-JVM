@@ -72,7 +72,7 @@ class ActiveledgerClientTest {
 
     @Test
     void onboardReturnsTheIdentityForTheKeyGiven() {
-        server.enqueue(new MockResponse().setBody("{\"$streams\":{\"new\":[{\"id\":\"abc\"}]}}"));
+        server.enqueue(new MockResponse().setBody("{\"$summary\":{\"total\":1,\"vote\":1,\"commit\":1},\"$streams\":{\"new\":[{\"id\":\"abc\"}]}}"));
         KeyPair key = KeyPair.generate(KeyType.ML_DSA_65);
         try (ActiveledgerClient client = client()) {
             Identity identity = client.onboard(key);

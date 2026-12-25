@@ -3,6 +3,7 @@ package io.activeledger.sdk.tx
 import io.activeledger.sdk.crypto.KeyPair
 import io.activeledger.sdk.json.CanonicalJson
 import io.activeledger.sdk.json.JsonObject
+import io.activeledger.sdk.json.JsonString
 import java.time.Instant
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
@@ -162,10 +163,18 @@ class Transaction internal constructor(
             readonly.put(label, streamId)
         }
 
+        /**
+         * Signs and returns the transaction.
+         *
+         * Throws if the namespace, contract or any input is missing, the
+         * contract is empty, or a `$stream` in `$i` or `$o` is not a string.
+         */
         fun build(): Transaction {
             val ns = namespace ?: throw IllegalStateException("namespace is required")
-            val con = contract ?: throw IllegalStateException("contract is required")
+            val con = contract?.takeIf { it.isNotEmpty() } ?: throw IllegalStateException("contract is required")
             require(signers.isNotEmpty()) { "at least one input with a signing key is required" }
+            requireStringStreams("\$i", inputs)
+            requireStringStreams("\$o", outputs)
             // The node tests $territoriality for truthiness, so an empty
             // string is not territorial and does not conflict with leader.
             check(!(leader && !territoriality.isNullOrEmpty())) {
@@ -183,6 +192,14 @@ class Transaction internal constructor(
             val sigs = signers.mapValues { (_, key) -> sign(key, body) }
             return Transaction(body, sigs, selfSign = false, territoriality = territoriality)
         }
+
+        private fun requireStringStreams(section: String, streams: JsonObject) =
+            streams.forEach { label, payload ->
+                val stream = (payload as JsonObject)["\$stream"]
+                require(stream == null || stream is JsonString) {
+                    "\$stream in $section \"$label\" must be a string"
+                }
+            }
 
         private fun toJsonObject(payload: Map<String, Any?>): JsonObject {
             val out = JsonObject()

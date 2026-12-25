@@ -6,6 +6,7 @@ import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 
@@ -207,12 +208,12 @@ class SeedTest {
     }
 
     @Test
-    fun `a word outside the wordlist is named`() {
+    fun `a word outside the wordlist is reported by position`() {
         val error = assertFailsWith<IllegalArgumentException> {
             RecoveryPhrase.toSeed("abandon ".repeat(11) + "zzzz")
         }
-        assertContains(error.message!!, "zzzz")
-        assertContains(error.message!!, "word 12")
+        assertContains(error.message!!, "word 12 ")
+        assertFalse(error.message!!.contains("zzzz"))
     }
 
     @Test
