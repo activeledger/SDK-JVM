@@ -7,7 +7,7 @@ plugins {
     // only honest guarantee is that the bytecode cannot reference an API
     // that the minSdk floor lacks.
     id("ru.vyarus.animalsniffer") version "2.0.0"
-    id("com.vanniktech.maven.publish") version "0.30.0"
+    id("com.vanniktech.maven.publish") version "0.37.0"
 }
 
 group = "io.github.activeledger"
