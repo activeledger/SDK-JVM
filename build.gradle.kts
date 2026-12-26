@@ -45,7 +45,7 @@ dependencies {
     // The Java facade is tested from real Java sources, which need JUnit's
     // own annotations rather than kotlin.test's aliases.
     testImplementation("org.junit.jupiter:junit-jupiter:5.11.0")
-    testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
+    testImplementation("com.squareup.okhttp3:mockwebserver:5.5.1")
 
 
     // Android API 26 signature. minSdk 26 because the SDK handles ISO-8601
