@@ -241,7 +241,7 @@ event is an SSE frame whose `id` is `<milliseconds>-<counter>,<umid>` and
 whose `data` is `{"name", "data", "phase", "contract"}`.
 
 The builder covers `$namespace`, `$contract`, `$entry`, `$i`, `$o` and `$r`.
-From the next release (not in 1.2.0) it also covers `$expire` and `$leader`,
+From 1.2.1 it also covers `$expire` and `$leader`,
 and `$territoriality` on the envelope:
 
 ```kotlin
@@ -286,17 +286,17 @@ response.responses().forEach { println(it) }  // whatever returnToRemote sent
 
 ## Things that will bite you
 
-**Integer-like keys come first** (fixed in the next release; 1.2.0 writes plain insertion order). `$tx` is written exactly as JavaScript's `JSON.stringify` writes it, because the node verifies against its own `JSON.stringify` of the `$tx` it parsed. Keys that are array indexes (`"0"`, `"2"`, `"10"`, up to `"4294967294"`) are written first, in ascending numeric order, then the other keys in insertion order, so `{"b":1,"2":2}` is signed as `{"2":2,"b":1}`. The SDK does this for you. Payload maps passed to `input` and `output` are read in their iteration order, so use an ordered map (`mapOf`, `linkedMapOf`, `LinkedHashMap`), not a `HashMap`.
+**Integer-like keys come first** (fixed in 1.2.1; 1.2.0 writes plain insertion order). `$tx` is written exactly as JavaScript's `JSON.stringify` writes it, because the node verifies against its own `JSON.stringify` of the `$tx` it parsed. Keys that are array indexes (`"0"`, `"2"`, `"10"`, up to `"4294967294"`) are written first, in ascending numeric order, then the other keys in insertion order, so `{"b":1,"2":2}` is signed as `{"2":2,"b":1}`. The SDK does this for you. Payload maps passed to `input` and `output` are read in their iteration order, so use an ordered map (`mapOf`, `linkedMapOf`, `LinkedHashMap`), not a `HashMap`.
 
 **Always send the key type.** The ledger defaults a missing `type` to `"rsa"` and then attempts RSA verification against a base64 post-quantum blob. The SDK always sends it; if you build an envelope by hand, do the same.
 
 **A rejected transaction is HTTP 200.** Check `response.committed`, not the status code. A reply is `committed` only if the HTTP status is 2xx, the body is a JSON object, it contains a `$summary` object, and `$summary.errors` is absent or empty. Otherwise `committed` is false, with an entry in `errors`: a non-2xx status, an empty body, `{}`, a proxy's HTML error page. The getters never throw.
 
-**The client URL must be the node's own** (next release). Submitting does not follow redirects: a 3xx reply is a response with `committed` false. A reply may be up to 32 MiB; a larger one throws `IOException`. `onboard` returns an identity when the reply lists the new stream and is `committed`, or has a `$summary.commit` above 0 alongside a node's error.
+**The client URL must be the node's own** (from 1.3.0). Submitting does not follow redirects: a 3xx reply is a response with `committed` false. A reply may be up to 32 MiB; a larger one throws `IOException`. `onboard` returns an identity when the reply lists the new stream and is `committed`, or has a `$summary.commit` above 0 alongside a node's error.
 
-**Integers must keep their value as JavaScript numbers** (next release). The ledger holds every number as a double. Every integer up to 2^53 does; a larger `Long` is accepted if it is exact as a double or JavaScript prints the same digits (`1152921504606847000`). Any other, such as `9007199254740993`, throws `IllegalArgumentException`: send it as a string. Send .NET ticks or nanoseconds as a string.
+**Integers must keep their value as JavaScript numbers** (from 1.3.0). The ledger holds every number as a double. Every integer up to 2^53 does; a larger `Long` is accepted if it is exact as a double or JavaScript prints the same digits (`1152921504606847000`). Any other, such as `9007199254740993`, throws `IllegalArgumentException`: send it as a string. Send .NET ticks or nanoseconds as a string.
 
-**`build()` checks what it signs** (next release). The contract must not be empty, and any `$stream` given in an input or output payload must be a string (`null` counts as not set).
+**`build()` checks what it signs** (from 1.3.0). The contract must not be empty, and any `$stream` given in an input or output payload must be a string (`null` counts as not set).
 
 **Errors are unhelpful by design.** A wrong type string, a wrong-length key, or bytes that differ by one escape all surface as **1220 "Signature Incorrect"** — never as "unknown algorithm" or "bad key length". The SDK validates key lengths and type strings up front so these fail here, with a message naming the problem, rather than at a node.
 
