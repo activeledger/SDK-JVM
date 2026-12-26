@@ -52,7 +52,7 @@ dependencies {
     // instants and java.time is API 26+; the alternative is core library
     // desugaring, a permanent build-config tax on every consumer of a
     // crypto library, to reach a fraction of a percent of devices.
-    signature("com.toasttab.android:gummy-bears-api-26:0.15.0@signature")
+    signature("com.toasttab.android:gummy-bears-api-26:0.17.0@signature")
 }
 
 animalsniffer {
