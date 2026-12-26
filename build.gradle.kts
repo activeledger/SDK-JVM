@@ -39,7 +39,7 @@ dependencies {
     // constraint, and hand-rolling a parser for it would be worse code for
     // no benefit. `implementation` rather than `api` so it stays off the
     // consumer's compile classpath.
-    implementation("com.google.code.gson:gson:2.11.0")
+    implementation("com.google.code.gson:gson:2.15.0")
 
     testImplementation(kotlin("test"))
     // The Java facade is tested from real Java sources, which need JUnit's
