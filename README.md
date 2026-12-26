@@ -292,6 +292,12 @@ response.responses().forEach { println(it) }  // whatever returnToRemote sent
 
 **A rejected transaction is HTTP 200.** Check `response.committed`, not the status code. A reply is `committed` only if the HTTP status is 2xx, the body is a JSON object, it contains a `$summary` object, and `$summary.errors` is absent or empty. Otherwise `committed` is false, with an entry in `errors`: a non-2xx status, an empty body, `{}`, a proxy's HTML error page. The getters never throw.
 
+**The client URL must be the node's own** (next release). Submitting does not follow redirects: a 3xx reply is a response with `committed` false. A reply may be up to 32 MiB; a larger one throws `IOException`. `onboard` returns an identity when the reply lists the new stream and is `committed`, or has a `$summary.commit` above 0 alongside a node's error.
+
+**Integers must keep their value as JavaScript numbers** (next release). The ledger holds every number as a double. Every integer up to 2^53 does; a larger `Long` is accepted if it is exact as a double or JavaScript prints the same digits (`1152921504606847000`). Any other, such as `9007199254740993`, throws `IllegalArgumentException`: send it as a string. Send .NET ticks or nanoseconds as a string.
+
+**`build()` checks what it signs** (next release). The contract must not be empty, and any `$stream` given in an input or output payload must be a string (`null` counts as not set).
+
 **Errors are unhelpful by design.** A wrong type string, a wrong-length key, or bytes that differ by one escape all surface as **1220 "Signature Incorrect"** — never as "unknown algorithm" or "bad key length". The SDK validates key lengths and type strings up front so these fail here, with a message naming the problem, rather than at a node.
 
 **Signing is hedged.** Two signatures over the same message differ, and both verify. This matches the reference implementation; FIPS 204 permits a deterministic variant, which is deliberately not used.

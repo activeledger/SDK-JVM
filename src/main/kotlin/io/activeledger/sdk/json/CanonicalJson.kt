@@ -1,6 +1,8 @@
 package io.activeledger.sdk.json
 
-import java.util.Locale
+import java.math.BigDecimal
+import java.math.MathContext
+import java.math.RoundingMode
 
 /**
  * A JSON model and serialiser that reproduces JavaScript's `JSON.stringify`
@@ -43,7 +45,10 @@ class JsonObject : JsonValue {
     fun put(key: String, value: JsonValue): JsonObject = apply { entries[key] = value }
     fun put(key: String, value: String): JsonObject = put(key, JsonString(value))
     fun put(key: String, value: Int): JsonObject = put(key, JsonNumber(value.toDouble()))
-    fun put(key: String, value: Long): JsonObject = put(key, JsonNumber(value.toDouble()))
+
+    /** Refuses a value JavaScript would hold and print as a different one. */
+    fun put(key: String, value: Long): JsonObject = put(key, JsonNumber(value))
+
     fun put(key: String, value: Double): JsonObject = put(key, JsonNumber(value))
     fun put(key: String, value: Boolean): JsonObject = put(key, JsonBool(value))
     fun putNull(key: String): JsonObject = put(key, JsonNull)
@@ -67,6 +72,10 @@ class JsonArray : JsonValue {
     fun add(value: JsonValue): JsonArray = apply { items.add(value) }
     fun add(value: String): JsonArray = add(JsonString(value))
     fun add(value: Int): JsonArray = add(JsonNumber(value.toDouble()))
+
+    /** Refuses a value JavaScript would hold and print as a different one. */
+    fun add(value: Long): JsonArray = add(JsonNumber(value))
+
     fun add(value: Double): JsonArray = add(JsonNumber(value))
     fun add(value: Boolean): JsonArray = add(JsonBool(value))
     fun addNull(): JsonArray = add(JsonNull)
@@ -75,9 +84,29 @@ class JsonArray : JsonValue {
 }
 
 data class JsonString(val value: String) : JsonValue
-data class JsonNumber(val value: Double) : JsonValue
+data class JsonNumber(val value: Double) : JsonValue {
+    /**
+     * An integer, refused if the ledger would store a different value. It
+     * holds every number as a double, so that is an integer a double cannot
+     * hold exactly and JavaScript prints as different digits.
+     */
+    constructor(value: Long) : this(unchangedDouble(value))
+}
 data class JsonBool(val value: Boolean) : JsonValue
 data object JsonNull : JsonValue
+
+private fun unchangedDouble(value: Long): Double {
+    val double = value.toDouble()
+    // Long.MAX_VALUE rounds up to 2^63 and toLong() saturates back to it, so
+    // that one is excluded by name.
+    val exact = value != Long.MAX_VALUE && double.toLong() == value
+    // 1152921504606847000 is not exact, but JavaScript prints those digits.
+    require(exact || CanonicalJson.jsNumber(double) == value.toString()) {
+        "$value cannot be represented exactly as a JavaScript number - " +
+            "the ledger would store a different value. Send it as a string."
+    }
+    return double
+}
 
 object CanonicalJson {
 
@@ -194,9 +223,9 @@ object CanonicalJson {
      * `JSON.stringify` on 6139 doubles including every power of ten from
      * 1e-330 to 1e308.
      *
-     * Locale.ROOT throughout: a machine under a locale that uses a comma as
-     * the decimal separator would otherwise sign bytes no ledger can read,
-     * which is the kind of bug that only appears on someone else's machine.
+     * `String.format` is not used: on JDK 17 it rounds some large values
+     * twice and gives different digits, and its decimal separator follows the
+     * machine's locale.
      */
     fun jsNumber(value: Double): String {
         if (value == 0.0) return "0"          // covers -0.0, which JavaScript prints as "0"
@@ -206,20 +235,21 @@ object CanonicalJson {
         // them as plain digits, so the precision search below is not needed.
         if (value <= MAX_EXACT_INTEGER && value == Math.floor(value)) return value.toLong().toString()
 
-        var text = String.format(Locale.ROOT, "%.16e", value)
-        for (precision in 0..16) {
-            val candidate = String.format(Locale.ROOT, "%.${precision}e", value)
-            if (candidate.toDouble() == value) {
-                text = candidate
-                break
+        // BigDecimal(value) is the double's exact value, so each candidate is
+        // rounded once. 17 digits always round-trip. At a power of two the
+        // doubles below are closer together than those above, so the nearest
+        // candidate can miss where the one above it round-trips.
+        val exact = BigDecimal(value)
+        var shortest = exact
+        search@ for (precision in 1..17) {
+            for (mode in listOf(RoundingMode.HALF_EVEN, RoundingMode.UP)) {
+                shortest = exact.round(MathContext(precision, mode))
+                if (shortest.toDouble() == value) break@search
             }
         }
 
-        val split = text.indexOf('e')
-        val mantissa = text.substring(0, split)
-        val n = text.substring(split + 1).toInt() + 1   // value == 0.<digits> * 10**n
-
-        val digits = mantissa.replace(".", "").trimEnd('0').ifEmpty { "0" }
+        val n = shortest.precision() - shortest.scale()   // value == 0.<digits> * 10**n
+        val digits = shortest.unscaledValue().toString().trimEnd('0')
         val k = digits.length
 
         // Plain decimal while -6 < n <= 21; exponent form outside it.

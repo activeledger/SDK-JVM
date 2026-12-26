@@ -4,8 +4,11 @@ import io.activeledger.sdk.crypto.KeyPair
 import io.activeledger.sdk.crypto.KeyType
 import io.activeledger.sdk.tx.Transaction
 import kotlinx.coroutines.runBlocking
+import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okio.Buffer
+import java.io.IOException
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -130,7 +133,7 @@ class ConnectionTest {
 
     @Test
     fun `onboard returns the identity with the new stream id and the same key`() = runBlocking {
-        server.enqueue(reply("""{"${'$'}streams":{"new":[{"id":"stream-1"}]}}"""))
+        server.enqueue(reply("""{"${'$'}summary":{"total":1,"vote":1,"commit":1},"${'$'}streams":{"new":[{"id":"stream-1"}]}}"""))
         val key = KeyPair.generate(KeyType.FALCON_512)
         val identity = connection().onboard(key)
         assertEquals("stream-1", identity.streamId)
@@ -147,6 +150,74 @@ class ConnectionTest {
         }
         assertTrue(e.message!!.contains("Onboard failed"))
         assertTrue(e.message!!.contains("1220"))
+    }
+
+    @Test
+    fun `onboard throws when the reply lists a stream but is not committed`() {
+        for (summary in listOf("", """"${'$'}summary":{"total":1,"vote":0,"commit":0,"errors":["1220: Signature Incorrect"]},""")) {
+            server.enqueue(reply("""{$summary"${'$'}streams":{"new":[{"id":"stream-1"}]}}"""))
+            val e = assertFailsWith<IllegalStateException> {
+                runBlocking { connection().onboard(KeyPair.generate(KeyType.SECP256K1)) }
+            }
+            assertTrue(e.message!!.contains("Onboard failed"))
+        }
+    }
+
+    @Test
+    fun `onboard accepts a committed reply that also carries one node's error`() = runBlocking {
+        server.enqueue(reply("""{"${'$'}summary":{"total":4,"vote":3,"commit":3,"errors":["Vote Failure"]},"${'$'}streams":{"new":[{"id":"stream-1"}]}}"""))
+        assertEquals("stream-1", connection().onboard(KeyPair.generate(KeyType.SECP256K1)).streamId)
+    }
+
+    @Test
+    fun `onboard accepts a committed reply that gives no commit count`() = runBlocking {
+        server.enqueue(reply("""{"${'$'}summary":{},"${'$'}streams":{"new":[{"id":"stream-1"}]}}"""))
+        assertEquals("stream-1", connection().onboard(KeyPair.generate(KeyType.SECP256K1)).streamId)
+    }
+
+    @Test
+    fun `onboard reports a failure when the commit count is not a number`() {
+        for (commit in listOf("null", "\"many\"", "{}")) {
+            server.enqueue(reply("""{"${'$'}summary":{"commit":$commit,"errors":["Vote Failure"]},"${'$'}streams":{"new":[{"id":"stream-1"}]}}"""))
+            val e = assertFailsWith<IllegalStateException>(commit) {
+                runBlocking { connection().onboard(KeyPair.generate(KeyType.SECP256K1)) }
+            }
+            assertTrue(e.message!!.contains("Onboard failed"), e.message)
+        }
+    }
+
+    @Test
+    fun `submitting keeps the other settings of the client given`() = runBlocking {
+        server.enqueue(reply("{}"))
+        val client = OkHttpClient.Builder()
+            .addInterceptor { it.proceed(it.request().newBuilder().header("X-Caller", "yes").build()) }
+            .build()
+        Connection(server.url("/").toString(), client).submitRaw("{}")
+        assertEquals("yes", server.takeRequest().getHeader("X-Caller"))
+    }
+
+    @Test
+    fun `submitting does not follow a redirect, even with a client that does`() {
+        for (code in listOf(302, 307, 308)) {
+            server.enqueue(MockResponse().setResponseCode(code).setHeader("Location", "/elsewhere"))
+            val r = runBlocking {
+                Connection(server.url("/").toString(), OkHttpClient.Builder().followRedirects(true).build()).submitRaw("{}")
+            }
+            assertEquals(false, r.committed)
+            assertTrue(r.errors.contains("HTTP $code"), r.errors.toString())
+        }
+        assertEquals(3, server.requestCount)
+    }
+
+    @Test
+    fun `a reply is read up to the size limit and refused above it`() {
+        val limit = 32 * 1024 * 1024
+        server.enqueue(MockResponse().setBody(Buffer().write(ByteArray(limit) { ' '.code.toByte() })))
+        assertEquals(limit, runBlocking { connection().submitRaw("{}") }.raw.length)
+
+        server.enqueue(MockResponse().setChunkedBody(Buffer().write(ByteArray(limit + 1) { ' '.code.toByte() }), 1 shl 20))
+        val e = assertFailsWith<IOException> { runBlocking { connection().submitRaw("{}") } }
+        assertTrue(e.message!!.contains("byte limit"), e.message)
     }
 
     @Test

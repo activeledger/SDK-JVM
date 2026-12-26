@@ -10,6 +10,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
@@ -75,6 +76,14 @@ class LedgerResponse internal constructor(val raw: String, private val status: I
             return reported + extra
         }
 
+    /** `$summary.commit`: how many nodes committed, or 0 when not given. */
+    internal val commits: Int
+        get() = try {
+            root?.getAsJsonObject("\$summary")?.get("commit")?.asInt ?: 0
+        } catch (e: RuntimeException) {
+            0
+        }
+
     val committed: Boolean get() = errors.isEmpty()
 
     /** Values a contract returned via returnToRemote(). */
@@ -98,9 +107,18 @@ class Connection @JvmOverloads constructor(
     private val baseUrl: String,
     private val client: OkHttpClient = defaultClient(),
 ) {
+    // Shares the connection pool and settings of [client].
+    private val submitClient = client.newBuilder().followRedirects(false).followSslRedirects(false).build()
+
     private val json = "application/json; charset=utf-8".toMediaType()
 
-    /** Submits a signed transaction. */
+    /**
+     * Submits a signed transaction.
+     *
+     * Redirects are not followed: a 3xx reply comes back as a response that
+     * is not committed, so the base URL must be the node's own. A reply body
+     * larger than 32 MiB throws [IOException].
+     */
     suspend fun submit(transaction: Transaction): LedgerResponse = post("/", transaction.toJson())
 
     /**
@@ -116,13 +134,16 @@ class Connection @JvmOverloads constructor(
     /**
      * Onboards a new identity and returns its stream id.
      *
+     * A reply that lists the new stream and at least one commit is accepted
+     * even when a node also reported an error.
+     *
      * Throws if the ledger rejected it, rather than returning an object whose
      * streamId is empty - an onboarding that silently produced no identity is
      * the kind of failure that surfaces three calls later.
      */
     suspend fun onboard(keyPair: KeyPair): Identity {
         val response = submit(Transaction.onboard(keyPair))
-        val streamId = response.newStreams.firstOrNull()
+        val streamId = response.newStreams.firstOrNull()?.takeIf { response.committed || response.commits > 0 }
             ?: throw IllegalStateException("Onboard failed: $response")
         return Identity(streamId, keyPair)
     }
@@ -132,24 +153,35 @@ class Connection @JvmOverloads constructor(
             .url(baseUrl.trimEnd('/') + path)
             .post(body.toRequestBody(json))
             .build()
-        client.newCall(request).execute().use { response ->
-            LedgerResponse(response.body?.string().orEmpty(), response.code)
+        submitClient.newCall(request).execute().use { response ->
+            LedgerResponse(readBody(response), response.code)
         }
     }
 
     internal suspend fun get(path: String): String = withContext(Dispatchers.IO) {
         val request = Request.Builder().url(baseUrl.trimEnd('/') + path).get().build()
         client.newCall(request).execute().use { response ->
-            val text = response.body?.string().orEmpty()
+            val text = readBody(response)
             if (!response.isSuccessful) throw IOException("HTTP ${response.code} from GET $path: ${text.take(200)}")
             text
         }
+    }
+
+    private fun readBody(response: Response): String {
+        val body = response.body ?: return ""
+        if (body.source().request(MAX_REPLY_BYTES + 1)) {
+            throw IOException("Reply is larger than the $MAX_REPLY_BYTES byte limit")
+        }
+        return body.string()
     }
 
     internal fun url(path: String): String = baseUrl.trimEnd('/') + path
     fun httpClient(): OkHttpClient = client
 
     companion object {
+        /** The largest reply body accepted, in bytes (32 MiB). */
+        private const val MAX_REPLY_BYTES = 32L * 1024 * 1024
+
         private fun defaultClient(): OkHttpClient = OkHttpClient.Builder()
             .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)

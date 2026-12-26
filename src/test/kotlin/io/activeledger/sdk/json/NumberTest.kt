@@ -3,6 +3,7 @@ package io.activeledger.sdk.json
 import com.google.gson.JsonParser
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -83,6 +84,13 @@ class NumberTest {
         assertEquals("1e-7", CanonicalJson.jsNumber(1e-7))
     }
 
+    /** The doubles either side of a power of two are not evenly spaced. */
+    @Test
+    fun `powers of two print the shortest form`() {
+        assertEquals("7.120236347223045e-307", CanonicalJson.jsNumber(Math.scalb(1.0, -1017)))
+        assertEquals("7.291122019556398e-304", CanonicalJson.jsNumber(Math.scalb(1.0, -1007)))
+    }
+
     /** toLong() SATURATES, so 1e19 used to print as Long.MAX_VALUE. */
     @Test
     fun `large whole values no longer saturate to Long MAX_VALUE`() {
@@ -117,12 +125,41 @@ class NumberTest {
     }
 
     @Test
-    fun `integers beyond two to the 53 take double precision`() {
-        // JavaScript has no integer type, so the ledger parses this into a
-        // double whatever is sent.
-        assertEquals(
-            """{"n":9007199254740992}""",
-            CanonicalJson.stringify(JsonObject().put("n", 9007199254740993L)),
+    fun `an integer JavaScript would change is refused`() {
+        // JavaScript has no integer type, so the ledger holds every number
+        // as a double.
+        for (value in listOf(9007199254740993L, -9007199254740993L, 828242271212005300L, (1L shl 60) + 1, 1152921504606847001L, (1L shl 62) + 1, Long.MAX_VALUE, Long.MIN_VALUE + 1)) {
+            for (use in listOf<(Long) -> Any>(
+                { JsonObject().put("n", it) },
+                { JsonArray().add(it) },
+                { JsonNumber(it) },
+            )) {
+                val error = assertFailsWith<IllegalArgumentException> { use(value) }
+                assertTrue(error.message!!.startsWith("$value cannot be represented exactly"), error.message)
+            }
+        }
+    }
+
+    @Test
+    fun `an accepted integer is written as JavaScript writes it`() {
+        val expected = mapOf(
+            9007199254740991L to "9007199254740991",
+            -9007199254740991L to "-9007199254740991",
+            9007199254740992L to "9007199254740992",
+            -9007199254740992L to "-9007199254740992",
+            9007199254740994L to "9007199254740994",
+            (1L shl 60) to "1152921504606847000",
+            // Not exact as a double, but JavaScript prints the same digits.
+            1152921504606847000L to "1152921504606847000",
+            -1152921504606847000L to "-1152921504606847000",
+            828242271212005200L to "828242271212005200",
+            1580926121283304448L to "1580926121283304400",
+            (1L shl 62) to "4611686018427388000",
+            Long.MIN_VALUE to "-9223372036854776000",
         )
+        for ((value, text) in expected) {
+            assertEquals("[$text]", CanonicalJson.stringify(JsonArray().add(value)))
+            assertEquals("{\"n\":$text}", CanonicalJson.stringify(JsonObject().put("n", value)))
+        }
     }
 }

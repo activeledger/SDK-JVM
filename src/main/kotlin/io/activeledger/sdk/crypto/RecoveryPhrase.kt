@@ -102,7 +102,7 @@ object RecoveryPhrase {
         words.forEachIndexed { position, word ->
             val index = wordIndex[word]
                 ?: throw IllegalArgumentException(
-                    "word ${position + 1} (\"$word\") is not in the BIP-39 English wordlist"
+                    "word ${position + 1} is not in the BIP-39 English wordlist"
                 )
             bits.append(Integer.toBinaryString(index).padStart(11, '0'))
         }

@@ -4,6 +4,7 @@ import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okio.Buffer
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlin.test.AfterTest
@@ -69,6 +70,25 @@ class ConnectionGetTest {
         server.enqueue(MockResponse().setResponseCode(502).setBody("<html>Bad Gateway</html>"))
         val e = assertFailsWith<IOException> { runBlocking { Connection(base()).get("/status") } }
         assertTrue(e.message!!.contains("502"), e.message)
+    }
+
+    @Test
+    fun `get follows a redirect`() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(302).setHeader("Location", "/moved"))
+        server.enqueue(MockResponse().setBody("here"))
+        assertEquals("here", Connection(base()).get("/status"))
+        assertEquals(2, server.requestCount)
+    }
+
+    @Test
+    fun `get reads a reply up to the size limit and refuses one above it`() {
+        val limit = 32 * 1024 * 1024
+        server.enqueue(MockResponse().setBody(Buffer().write(ByteArray(limit) { ' '.code.toByte() })))
+        assertEquals(limit, runBlocking { Connection(base()).get("/status") }.length)
+
+        server.enqueue(MockResponse().setBody(Buffer().write(ByteArray(limit + 1) { ' '.code.toByte() })))
+        val e = assertFailsWith<IOException> { runBlocking { Connection(base()).get("/status") } }
+        assertTrue(e.message!!.contains("byte limit"), e.message)
     }
 
     @Test

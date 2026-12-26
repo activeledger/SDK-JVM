@@ -1,0 +1,13 @@
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+  - package-ecosystem: gradle
+    directory: /
+    schedule:
+      interval: weekly
+    # Pinned in build.gradle.kts: upgrading needs byte-level re-verification.
+    ignore:
+      - dependency-name: org.bouncycastle:bcprov-jdk18on
